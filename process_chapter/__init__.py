@@ -14,14 +14,6 @@ from googleapiclient.http import MediaIoBaseDownload
 TAMIL_CHARS = re.compile(r'[\u0B80-\u0BFF]')
 LATIN_CHARS = re.compile(r'[A-Za-z]')
 
-#
-# def get_drive_service():
-#     creds_info = json.loads(os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"])
-#     drive_scope = "https://googleapis.com" + "/auth/drive.readonly"
-#     creds = service_account.Credentials.from_service_account_info(
-#         creds_info, scopes=[drive_scope]
-#     )
-#     return build("drive", "v3", credentials=creds, cache_discovery=False)
 def get_drive_service():
     creds_info = json.loads(os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"])
     drive_scope = "".join(["https", "://", "www.", "googleapis", ".com/auth/drive.readonly"])
