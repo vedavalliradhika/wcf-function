@@ -126,6 +126,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json"
         )
 
+
     except Exception as e:
         logging.exception("Chapter processing failed")
         return func.HttpResponse(
