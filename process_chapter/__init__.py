@@ -136,9 +136,12 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
 def is_verse_image(filename: str) -> bool:
-    """Returns True for filenames like '14verses_John11_14.jpg' or '36v_John03_36.jpg'."""
+    """Returns True for standard verse images and False for zapp/whatsapp variants."""
     lower = filename.lower()
-    return ("verse" in lower) or bool(re.match(r'^0*\d+\s*v(?:erse)?s?\b', lower))
+    if any(bad in lower for bad in ("zapp", "whatsapp", "status", "story")):
+        return False
+    return ("verse" in lower) or bool(re.search(r'(?:^|[_-])0*\d+\s*v(?:erse)?s?(?:[_.-]|$)', lower))
+
 
 
 def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_verses: list[int]) -> int | None:
@@ -300,6 +303,7 @@ def process_single_verse_folder(vf, book, chapter, base_prefix, container_client
             files.append(f)
 
     per_verse = pick_files_by_verse(files, book, chapter, verses)
+    logging.info(f"Selected images for '{vf['name']}': { {v: (per_verse[v]['img']['name'] if per_verse[v]['img'] else None) for v in verses} }")
 
     download_cache = {}
     doc_cache = {}
