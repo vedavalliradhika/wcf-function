@@ -175,13 +175,13 @@ def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_ve
 
 def pick_files_by_verse(files: list[dict], book: str, chapter: int, verses: list[int]) -> dict:
     """
-    Maps each verse in `verses` to its exact matching mp3 and image,
+    Maps each verse in `verses` to its exact matching mp3, image, and notes document,
     preferring images with 'verse' in the filename over 'zapp' or other variants.
     """
-    per_verse = {v: {"mp3": None, "img": None} for v in verses}
+    per_verse = {v: {"mp3": None, "img": None, "doc": None} for v in verses}
     fallback_mp3 = None
     fallback_img = None
-    best_doc = None
+    fallback_doc = None
 
     for f in files:
         name = f["name"]
@@ -221,20 +221,27 @@ def pick_files_by_verse(files: list[dict], book: str, chapter: int, verses: list
 
         # 3. Notes document (.docx / .txt / Google Doc)
         elif mime == "application/vnd.google-apps.document" or lower.endswith((".docx", ".txt")):
-            if not best_doc or size > int(best_doc.get("size", 0)):
-                best_doc = f
+            if not fallback_doc or size > int(fallback_doc.get("size", 0)):
+                fallback_doc = f
+            if v_num in per_verse:
+                curr = per_verse[v_num]["doc"]
+                if not curr or size > int(curr.get("size", 0)):
+                    per_verse[v_num]["doc"] = f
 
     # Only apply fallback if there is exactly 1 distinct file across the folder
     all_mp3_ids = {f["id"] for f in files if f["name"].lower().endswith(".mp3") or f.get("mimeType") == "audio/mpeg"}
     all_img_ids = {f["id"] for f in files if f.get("mimeType", "").startswith("image/") or f["name"].lower().endswith((".jpg", ".jpeg", ".png", ".webp"))}
+    all_doc_ids = {f["id"] for f in files if f.get("mimeType") == "application/vnd.google-apps.document" or f["name"].lower().endswith((".docx", ".txt"))}
 
     for v in verses:
         if not per_verse[v]["mp3"] and len(all_mp3_ids) == 1:
             per_verse[v]["mp3"] = fallback_mp3
         if not per_verse[v]["img"] and len(all_img_ids) == 1:
             per_verse[v]["img"] = fallback_img
+        if not per_verse[v]["doc"] and len(all_doc_ids) == 1:
+            per_verse[v]["doc"] = fallback_doc
 
-    return {"per_verse": per_verse, "doc": best_doc}
+    return per_verse
 
 
 def process_single_verse_folder(vf, book, chapter, base_prefix, container_client, overwrite):
@@ -285,15 +292,10 @@ def process_single_verse_folder(vf, book, chapter, base_prefix, container_client
         else:
             files.append(f)
 
-    selection = pick_files_by_verse(files, book, chapter, verses)
-    per_verse = selection["per_verse"]
-
-    eng_bytes, tam_bytes, review_flag = (None, None, False)
-    if selection["doc"]:
-        doc_name, doc_bytes = download_drive_doc(drive, selection["doc"])
-        eng_bytes, tam_bytes, review_flag = parse_any_text_file(doc_name, doc_bytes)
+    per_verse = pick_files_by_verse(files, book, chapter, verses)
 
     download_cache = {}
+    doc_cache = {}
 
     def get_bytes(file_meta):
         if not file_meta:
@@ -303,19 +305,30 @@ def process_single_verse_folder(vf, book, chapter, base_prefix, container_client
             download_cache[fid] = download_drive_file(drive, file_meta)
         return download_cache[fid]
 
+    def get_parsed_doc(file_meta):
+        if not file_meta:
+            return (None, None, False)
+        fid = file_meta["id"]
+        if fid not in doc_cache:
+            doc_name, doc_bytes = download_drive_doc(drive, file_meta)
+            doc_cache[fid] = parse_any_text_file(doc_name, doc_bytes)
+        return doc_cache[fid]
+
     for v in verses:
         v_str = f"{v:02d}"
         v_prefix = f"{base_prefix}/{v_str}"
-        meta = {"needs_review": "true"} if review_flag else None
-
-        if review_flag:
-            res["needs_review"].append(v_prefix)
 
         v_mp3 = per_verse[v]["mp3"]
         v_img = per_verse[v]["img"]
+        v_doc = per_verse[v]["doc"]
 
         mp3_bytes = get_bytes(v_mp3)
         img_bytes = get_bytes(v_img)
+        eng_bytes, tam_bytes, review_flag = get_parsed_doc(v_doc)
+
+        meta = {"needs_review": "true"} if review_flag else None
+        if review_flag:
+            res["needs_review"].append(v_prefix)
 
         if mp3_bytes:
             upload_blob(container_client, f"{v_prefix}/{book} {chapter}-{v}.mp3", mp3_bytes, overwrite, res)
@@ -328,6 +341,7 @@ def process_single_verse_folder(vf, book, chapter, base_prefix, container_client
             upload_blob(container_client, f"{v_prefix}/tamil.docx", tam_bytes, overwrite, res, meta)
 
     return res
+
 
 
 def all_verses_exist(container_client, base_prefix: str, verses: list[int]) -> bool:
