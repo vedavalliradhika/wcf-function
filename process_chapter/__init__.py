@@ -135,6 +135,12 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json"
         )
 
+def is_verse_image(filename: str) -> bool:
+    """Returns True for filenames like '14verses_John11_14.jpg' or '36v_John03_36.jpg'."""
+    lower = filename.lower()
+    return ("verse" in lower) or bool(re.match(r'^0*\d+\s*v(?:erse)?s?\b', lower))
+
+
 def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_verses: list[int]) -> int | None:
     """
     Extracts the specific verse number without confusing the chapter number (e.g., John 11)
@@ -143,20 +149,21 @@ def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_ve
     - 'John11_10.mp3'          -> 10
     - '10_John11.mp3'          -> 10
     - '14verses_John11_14.jpg' -> 14
+    - '36v_John03_36.jpg'      -> 36
     """
     stem = os.path.splitext(filename)[0]
 
-    # 1. Explicit Chapter-Verse separator (e.g., '11-10', '11_10', '11.10', '11:10')
-    ch_v = re.search(rf'(?<!\d){chapter}\s*[-_.:]\s*0*(\d+)(?!\d)', stem)
-    if ch_v:
-        v = int(ch_v.group(1))
+    # 1. Leading verse number before 'v', 'verse', or separator (e.g., '36v_...', '10verses_...', '10_John11')
+    lead_v = re.match(r'^0*(\d+)(?:\s*v(?:erse)?s?\b|\s*[-_])', stem, re.IGNORECASE)
+    if lead_v:
+        v = int(lead_v.group(1))
         if v in valid_verses:
             return v
 
-    # 2. Leading verse number before 'verse' or separator (e.g., '10verses_...', '10_John11', '10-John11')
-    lead_v = re.match(r'^0*(\d+)(?:\s*verse|\s*[-_])', stem, re.IGNORECASE)
-    if lead_v:
-        v = int(lead_v.group(1))
+    # 2. Explicit Chapter-Verse separator (e.g., '11-10', '11_10', '11.10', '11:10')
+    ch_v = re.search(rf'(?<!\d){chapter}\s*[-_.:]\s*0*(\d+)(?!\d)', stem)
+    if ch_v:
+        v = int(ch_v.group(1))
         if v in valid_verses:
             return v
 
@@ -176,7 +183,7 @@ def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_ve
 def pick_files_by_verse(files: list[dict], book: str, chapter: int, verses: list[int]) -> dict:
     """
     Maps each verse in `verses` to its exact matching mp3, image, and notes document,
-    preferring images with 'verse' in the filename over 'zapp' or other variants.
+    preferring images with 'verse' or '<num>v' in the filename over 'zapp' or other variants.
     """
     per_verse = {v: {"mp3": None, "img": None, "doc": None} for v in verses}
     fallback_mp3 = None
@@ -199,14 +206,14 @@ def pick_files_by_verse(files: list[dict], book: str, chapter: int, verses: list
                 if not curr or size > int(curr.get("size", 0)):
                     per_verse[v_num]["mp3"] = f
 
-        # 2. Images (.jpg/.png/etc.) - strictly prefer filenames containing 'verse'
+        # 2. Images (.jpg/.png/etc.) - strictly prefer filenames containing 'verse' or '<num>v'
         elif mime.startswith("image/") or lower.endswith((".jpg", ".jpeg", ".png", ".webp")):
-            has_verse_tag = "verse" in lower
+            has_verse_tag = is_verse_image(name)
 
             if not fallback_img:
                 fallback_img = f
             else:
-                fb_has_verse = "verse" in fallback_img["name"].lower()
+                fb_has_verse = is_verse_image(fallback_img["name"])
                 if (has_verse_tag and not fb_has_verse) or (has_verse_tag == fb_has_verse and size > int(fallback_img.get("size", 0))):
                     fallback_img = f
 
@@ -215,7 +222,7 @@ def pick_files_by_verse(files: list[dict], book: str, chapter: int, verses: list
                 if not curr:
                     per_verse[v_num]["img"] = f
                 else:
-                    curr_has_verse = "verse" in curr["name"].lower()
+                    curr_has_verse = is_verse_image(curr["name"])
                     if (has_verse_tag and not curr_has_verse) or (has_verse_tag == curr_has_verse and size > int(curr.get("size", 0))):
                         per_verse[v_num]["img"] = f
 
