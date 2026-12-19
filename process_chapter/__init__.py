@@ -134,7 +134,6 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json"
         )
 
-
 def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_verses: list[int]) -> int | None:
     """
     Extracts the specific verse number without confusing the chapter number (e.g., John 11)
