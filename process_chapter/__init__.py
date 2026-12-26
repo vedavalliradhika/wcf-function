@@ -136,13 +136,15 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
         )
 
 def is_verse_image(filename: str) -> bool:
-    """Returns True for standard verse images and False for zapp/whatsapp variants."""
+    """Returns True for standard verse images (including '_V' suffixes) and False for zapp/whatsapp variants."""
     lower = filename.lower()
     if any(bad in lower for bad in ("zapp", "whatsapp", "status", "story")):
         return False
-    return ("verse" in lower) or bool(re.search(r'(?:^|[_-])0*\d+\s*v(?:erse)?s?(?:[_.-]|$)', lower))
-
-
+    return (
+            ("verse" in lower)
+            or bool(re.search(r'(?:^|[_-])0*\d+\s*v(?:erse)?s?(?:[_.-]|$)', lower))
+            or bool(re.search(r'(?:^|[_-])v(?:erse)?s?(?:[_.-]|$)', lower))
+    )
 
 def extract_verse_from_filename(filename: str, book: str, chapter: int, valid_verses: list[int]) -> int | None:
     """
